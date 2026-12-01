@@ -134,13 +134,16 @@ class Calc:
 
     def bench(self, g):
         """3-month totals for one channel group (search, pmax, meta, tiktok, chatgpt, direct, organic, ai, other)."""
-        out = dict(sessions=0, purchases=0, cost=0.0, clicks=0.0, impr=0.0)
+        out = dict(sessions=0, purchases=0, cost=0.0, clicks=0.0, impr=0.0, plat_conv=None)
         for first in self.bm_months():
             k = mkey(first)
             b = self.bench_raw['months'].get(k)
             if not b:
                 raise SystemExit('build.py: bench-data has no entry for %s' % k)
             gs = b['groups']
+            pc = (b.get('platform_conv') or {}).get(g)
+            if pc is not None:
+                out['plat_conv'] = (out['plat_conv'] or 0) + pc
             if g == 'other':
                 out['sessions'] += b['sessions_total'] - sum(v[0] for v in gs.values())
                 out['purchases'] += b['purchases_total'] - sum(v[1] for v in gs.values())
@@ -665,7 +668,7 @@ def bench_remark(c, H):
             "For rates (CPC, CTR, CPM, conversion rate, CPA) it is pooled across the 3 months (total &divide; total). The arrow shows direction; green is favourable (lower spend, CPA, CPC and CPM; higher sessions, purchases, conversion rate and CTR). "
             "Purchases are the GA4 Purchase key event, which captured %s of SERVCO orders in those months, so the benchmark purchase counts, and any CPA or conversion rate built on them, are understated most for the earliest month. "
             "Sessions include GA4&rsquo;s unassigned / other bucket (%s sessions per month, inflated by a tracking fault from 23 Sep to 5 Oct). "
-            "%sCampaign, ad-group and creative tables below keep their LW and LM columns; platform-reported CPA and CVR have no benchmark yet.</p>"
+            "%sCampaign, ad-group and creative tables below keep their LW and LM columns. Platform-reported CPA and CVR (Search, PMax, Meta) are benchmarked on the same pooled 3-month basis, using Google Ads &ldquo;Conversions&rdquo; and Meta &ldquo;OP - Conversion&rdquo;; the conversion setup changed during Aug-Oct (Google Ads purchase actions, Meta server-side events), so read those two deltas as directional.</p>"
             % (names, H['el'], H['dm'], ', '.join(cov), unas, tracking))
 
 
@@ -758,6 +761,13 @@ def patch_pages(html, c, H):
                 bcpm = bm['cost'] / bm['impr'] * 1000 if bm['impr'] else None
                 return card(val, dls[:1] + ["<p class='dl'>%s <span class='pv'>vs benchmark</span></p>" % dtxt(v, bcpm, True, 1, ' ')])
             if label in ('CPA (platform)', 'CVR (platform)'):
+                pcv = bm.get('plat_conv')
+                if pcv:
+                    if label == 'CPA (platform)':
+                        d = dtxt(v, bm['cost'] / pcv, True, 1, ' ')
+                    else:
+                        d = dtxt(v, pcv / bm['clicks'] * 100 if bm['clicks'] else None, False, 1, ' ')
+                    return card(val, dls[:1] + ["<p class='dl'>%s <span class='pv'>vs benchmark</span></p>" % d])
                 return card(val, dls[:1] + ["<p class='dl'><span class='flat'>&mdash;</span> <span class='pv'>vs benchmark (not yet available)</span></p>"])
             return m.group(0)
         seg = CARD_RE.sub(fix, seg)
