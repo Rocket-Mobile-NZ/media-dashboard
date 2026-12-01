@@ -658,7 +658,7 @@ def bench_remark(c, H):
         b = c.bench_raw['months'][mkey(m)]
         cov.append('%s %d%%' % (MON[m.month - 1], round(b['purchases_total'] / b['orders'] * 100)))
     unas = '; '.join('%s %s' % (MON[m.month - 1], num(c.bench_raw['months'][mkey(m)]['sessions_total'] - sum(v[0] for v in c.bench_raw['months'][mkey(m)]['groups'].values()))) for m in ms)
-    tracking = ("Server-side conversion tracking went live on 28 Oct and lifts GA4 Purchase counts from then on (they now exceed SERVCO orders), so purchase, conversion-rate and CPA deltas against this benchmark are flattered; read them as directional. "
+    tracking = ("Server-side tagging (sGTM) went live on 23 Sep. GA4 Purchase counts have since drifted against SERVCO orders (below them in mid-Oct, above them from late Oct), so purchase, conversion-rate and CPA deltas against this benchmark are flattered or understated depending on the month; read them as directional. "
                 if ms[0] < dt.date(2026, 11, 1) else '')
     return ("<p class='ss bmrem'><b>Benchmark</b> (replaces &ldquo;vs LM&rdquo;) = the rolling average of the last 3 completed months (%s). "
             "For spend, sessions and purchases it is the 3-month average month, pro-rated to the days elapsed this month (%d of %d), so a month-to-date figure and its run-rate show the same %% against it. "
