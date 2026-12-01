@@ -668,7 +668,7 @@ def bench_remark(c, H):
             "For rates (CPC, CTR, CPM, conversion rate, CPA) it is pooled across the 3 months (total &divide; total). The arrow shows direction; green is favourable (lower spend, CPA, CPC and CPM; higher sessions, purchases, conversion rate and CTR). "
             "Purchases are the GA4 Purchase key event, which captured %s of SERVCO orders in those months, so the benchmark purchase counts, and any CPA or conversion rate built on them, are understated most for the earliest month. "
             "Sessions include GA4&rsquo;s unassigned / other bucket (%s sessions per month, inflated by a tracking fault from 23 Sep to 5 Oct). "
-            "%sCampaign, ad-group and creative tables below keep their LW and LM columns. Platform-reported CPA and CVR (Search, PMax, Meta) are benchmarked on the same pooled 3-month basis, using Google Ads &ldquo;Conversions&rdquo; and Meta &ldquo;OP - Conversion&rdquo;; the conversion setup changed during Aug-Oct (Google Ads purchase actions, Meta server-side events), so read those two deltas as directional.</p>"
+            "%sCampaign and asset-group tables below show LW and BM (this same benchmark, pooled per campaign; a dash where a campaign has spend in fewer than two of the three months); creative tables carry no comparison. Platform-reported CPA and CVR (Search, PMax, Meta) are benchmarked on the same pooled 3-month basis, using Google Ads &ldquo;Conversions&rdquo; and Meta &ldquo;OP - Conversion&rdquo;; the conversion setup changed during Aug-Oct (Google Ads purchase actions, Meta server-side events), so read those two deltas as directional.</p>"
             % (names, H['el'], H['dm'], ', '.join(cov), unas, tracking))
 
 
@@ -830,6 +830,70 @@ def replace_region(html, name, new):
     return pat.sub(lambda m: '<!--c:%s-->%s<!--/c:%s-->' % (name, new, name), html, count=1)
 
 
+def patch_campaign_bm(html, c, H):
+    """Campaign / asset-group tables: replace the 'vs LM' delta in the CTR, CPM, CVR and CPA cells with BM = the same
+    rolling 3-month benchmark used elsewhere (pooled: 3-month total / total) for that campaign. A campaign needs spend in
+    at least 2 of the 3 benchmark months, otherwise the BM delta is a dash. Data: bench-data months[*].campaigns."""
+    ms = c.bm_months()
+    raw = c.bench_raw['months']
+    if any('campaigns' not in raw.get(mkey(m), {}) for m in ms):
+        print('build.py: bench-data has no campaigns block for every benchmark month; campaign-table BM deltas left as they were')
+        return html
+    def pooled(g, name):
+        tot = [0.0, 0.0, 0.0, 0.0]
+        n = 0
+        for m in ms:
+            v = raw[mkey(m)]['campaigns'].get(g, {}).get(name)
+            if v and v[0] > 0:
+                n += 1
+                for i in range(4):
+                    tot[i] += v[i]
+        return tot if n >= 2 else None
+    def bm_value(tot, metric):
+        if not tot:
+            return None
+        cost, clk, imp, conv = tot
+        if metric == 'ctr':
+            return clk / imp * 100 if imp else None
+        if metric == 'cpm':
+            return cost / imp * 1000 if imp else None
+        if metric == 'cvr':
+            return conv / clk * 100 if clk else None
+        if metric == 'cpa':
+            return cost / conv if conv else None
+    METRIC = {4: ('ctr', False), 5: ('cpm', True), 7: ('cvr', False), 8: ('cpa', True)}
+    row_re = re.compile(r"<tr><td>(.*?)</td>((?:<td[^>]*>.*?</td>)+)</tr>", re.S)
+    cell_re = re.compile(r"(<td[^>]*>)(.*?)(</td>)", re.S)
+    A = re.compile(r"(<span class='small dl'>)<span class='[a-z]+'>[^<]*</span>\s*(?:LM|BM)(</span>)")
+    T = re.compile(r"(&middot; )<span class='[a-z]+'>[^<]*</span> (?:LM|BM)(</span>)")
+    for page in ('search', 'pmax', 'meta', 'tiktok'):
+        a = html.index('id="view-%s"' % page)
+        nxt = [m.start() for m in re.finditer(r'id="view-', html) if m.start() > a][0]
+        seg = html[a:nxt]
+        t0 = seg.index('<table>')
+        t1 = seg.index('</table>', t0)
+        tbl = seg[t0:t1]
+        def fix_row(m):
+            name = m.group(1)
+            tot = pooled(page, name)
+            cells = list(cell_re.finditer(m.group(2)))
+            out = []
+            for k, cm in enumerate(cells):
+                inner = cm.group(2)
+                if k in METRIC and ('LM</span>' in inner or 'BM</span>' in inner):
+                    metric, lower = METRIC[k]
+                    cur = pnum(re.sub(r'<.*', '', inner, flags=re.S))
+                    d = dtxt(cur, bm_value(tot, metric), lower, 0, '')
+                    inner = A.sub(lambda x: x.group(1) + d + ' BM' + x.group(2), inner)
+                    inner = T.sub(lambda x: x.group(1) + d + ' BM' + x.group(2), inner)
+                out.append(cm.group(1) + inner + cm.group(3))
+            return '<tr><td>%s</td>%s</tr>' % (name, ''.join(out))
+        tbl2 = row_re.sub(fix_row, tbl)
+        html = html[:a + t0] + tbl2 + html[a + t1:]
+    return html
+
+
+
 def build(html):
     c = Calc(html)
     H = hero(c)
@@ -843,6 +907,7 @@ def build(html):
     out = patch_trends(out, c, H)
     out = patch_channels(out, c, H)
     out = patch_pages(out, c, H)
+    out = patch_campaign_bm(out, c, H)
     return out, c, H
 
 
