@@ -7,11 +7,13 @@
   "cpa_target_override": null,
   "radio_budget": {
     "2026-10": 30066,
-    "2026-11": 46366
+    "2026-11": 46366,
+    "2026-12": 58499
   },
   "radio_equal_per_day_months": [
     "2026-10",
-    "2026-11"
+    "2026-11",
+    "2026-12"
   ],
   "budgets": {
     "2026-10": {
@@ -27,6 +29,15 @@
       "search": 54510,
       "pmax": 9480,
       "meta": 15000,
+      "tiktok": 5000,
+      "chatgpt": 0,
+      "twitch": 0,
+      "demand_gen": 0
+    },
+    "2026-12": {
+      "search": 38500,
+      "pmax": 9500,
+      "meta": 10000,
       "tiktok": 5000,
       "chatgpt": 0,
       "twitch": 0,

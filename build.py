@@ -833,13 +833,19 @@ def replace_region(html, name, new):
 def patch_campaign_bm(html, c, H):
     """Campaign / asset-group tables: replace the 'vs LM' delta in the CTR, CPM, CVR and CPA cells with BM = the same
     rolling 3-month benchmark used elsewhere (pooled: 3-month total / total) for that campaign. A campaign needs spend in
-    at least 2 of the 3 benchmark months, otherwise the BM delta is a dash. Data: bench-data months[*].campaigns."""
-    ms = c.bm_months()
+    at least 2 of the 3 benchmark months, otherwise the BM delta is a dash. Data: bench-data months[*].campaigns.
+    The benchmark months are the three complete months before the month the TABLE shows (read from its 'Mon 1-N MTD'
+    intro), so a table that has not been refreshed for the new month keeps its own benchmark."""
     raw = c.bench_raw['months']
-    if any('campaigns' not in raw.get(mkey(m), {}) for m in ms):
-        print('build.py: bench-data has no campaigns block for every benchmark month; campaign-table BM deltas left as they were')
-        return html
-    def pooled(g, name):
+    MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    def months_before(first):
+        out = []
+        d = first
+        for _ in range(3):
+            d = (d - dt.timedelta(days=1)).replace(day=1)
+            out.append(d)
+        return sorted(out)
+    def pooled(ms, g, name):
         tot = [0.0, 0.0, 0.0, 0.0]
         n = 0
         for m in ms:
@@ -870,12 +876,19 @@ def patch_campaign_bm(html, c, H):
         a = html.index('id="view-%s"' % page)
         nxt = [m.start() for m in re.finditer(r'id="view-', html) if m.start() > a][0]
         seg = html[a:nxt]
+        tm = re.search(r'\b(%s) 1-\d+ MTD' % '|'.join(MONS), seg)
+        tfirst = dt.date(c.R.year if not tm or MONS.index(tm.group(1)) + 1 <= c.R.month else c.R.year - 1,
+                         (MONS.index(tm.group(1)) + 1) if tm else c.R.month, 1)
+        ms = months_before(tfirst)
+        if any('campaigns' not in raw.get(mkey(m), {}) for m in ms):
+            print('build.py: bench-data has no campaigns block for %s; %s campaign-table BM deltas left as they were' % ([mkey(m) for m in ms], page))
+            continue
         t0 = seg.index('<table>')
         t1 = seg.index('</table>', t0)
         tbl = seg[t0:t1]
         def fix_row(m):
             name = m.group(1)
-            tot = pooled(page, name)
+            tot = pooled(ms, page, name)
             cells = list(cell_re.finditer(m.group(2)))
             out = []
             for k, cm in enumerate(cells):
@@ -891,7 +904,6 @@ def patch_campaign_bm(html, c, H):
         tbl2 = row_re.sub(fix_row, tbl)
         html = html[:a + t0] + tbl2 + html[a + t1:]
     return html
-
 
 
 def build(html):
